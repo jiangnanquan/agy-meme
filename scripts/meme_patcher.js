@@ -477,6 +477,7 @@ function __agSetupMemeRenderer(invokeFn) {
     let boardEl = null;
     let boardOpen = false;
     let activeComposer = null;
+    let gridResizeObserver = null;
     let boardState = {
         mood: "all",
         query: "",
@@ -778,10 +779,10 @@ function __agSetupMemeRenderer(invokeFn) {
             '.ag-meme-search-wrap{padding:4px 10px 6px;flex-shrink:0}',
             '.ag-meme-search{width:100%;box-sizing:border-box;height:28px;padding:0 10px;border-radius:8px;border:1px solid var(--border,rgba(128,128,128,.25));background:var(--background,rgba(0,0,0,.15));color:var(--foreground,inherit);font-size:12px;outline:none}',
             '.ag-meme-search:focus{border-color:var(--primary,#6366f1)}',
-            '.ag-meme-grid{flex:1;min-height:0;overflow-y:auto;padding:4px 10px 10px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;align-content:start}',
-            '.ag-meme-cell{aspect-ratio:1/1;border-radius:9px;border:1px solid transparent;background:var(--secondary,rgba(128,128,128,.1));padding:4px;cursor:pointer;display:flex;align-items:center;justify-content:center;overflow:hidden;transition:transform .12s,border-color .12s,background .12s}',
-            '.ag-meme-cell:hover{transform:translateY(-1px);border-color:var(--primary,#6366f1);background:var(--secondary,rgba(128,128,128,.2))}',
-            '.ag-meme-cell img{width:100%;height:100%;object-fit:contain;border-radius:6px;pointer-events:none;display:block}',
+            '.ag-meme-grid{flex:1;min-height:0;overflow-y:auto;scrollbar-gutter:stable;padding:4px 10px 10px;display:grid !important;grid-template-columns:repeat(4,minmax(0,1fr)) !important;grid-auto-rows:var(--ag-meme-cell-size,88px) !important;gap:6px;align-content:start !important;align-items:start !important}',
+            '.ag-meme-cell{appearance:none;-webkit-appearance:none;width:100% !important;height:var(--ag-meme-cell-size,88px) !important;min-width:0 !important;min-height:0 !important;aspect-ratio:auto !important;box-sizing:border-box;border-radius:9px;border:1px solid transparent;background:var(--secondary,rgba(128,128,128,.1));padding:4px;cursor:pointer;display:flex !important;align-items:center;justify-content:center;overflow:hidden !important;position:relative;z-index:0;transition:transform .12s,border-color .12s,background .12s}',
+            '.ag-meme-cell:hover{z-index:2;transform:scale(1.04);border-color:var(--primary,#6366f1);background:var(--secondary,rgba(128,128,128,.2))}',
+            '.ag-meme-cell img{display:block;width:auto !important;height:auto !important;max-width:100% !important;max-height:100% !important;object-fit:contain;border-radius:6px;pointer-events:none;flex:0 1 auto}',
             '.ag-meme-foot{padding:6px 12px;border-top:1px solid var(--border,rgba(128,128,128,.18));font-size:11px;color:var(--muted-foreground,#a1a1aa);display:flex;align-items:center;justify-content:space-between;gap:8px;flex-shrink:0;min-height:28px}',
             '.ag-meme-foot-cap{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--foreground,inherit)}',
             '.ag-meme-import{padding:12px;display:flex;flex-direction:column;gap:10px;flex:1;overflow-y:auto}',
@@ -1287,14 +1288,20 @@ function __agSetupMemeRenderer(invokeFn) {
             const curTrim = (editor.textContent || "").trim();
             const payload = curTrim ? ("\n" + marker) : marker;
             const before = editor.textContent || "";
+            const countMarker = (text) => String(text || "").split(marker).length - 1;
+            const beforeCount = countMarker(before);
 
-            let inserted = false;
             try {
-                inserted = document.execCommand("insertText", false, payload);
-            } catch (e) {
-                inserted = false;
-            }
-            if (!inserted || (editor.textContent || "") === before) {
+                document.execCommand("insertText", false, payload);
+            } catch (e) {}
+
+            const shouldSend = typeof forceSend === "boolean"
+                ? forceSend
+                : (!libState || !libState.config || libState.config.pickerSendOnClick !== false);
+            let insertionSettled = false;
+            let insertionObserver = null;
+            const markerWasInserted = () => countMarker(editor.textContent) > beforeCount;
+            const pasteFallback = () => {
                 try {
                     const dt = new DataTransfer();
                     dt.setData("text/plain", payload);
@@ -1304,30 +1311,46 @@ function __agSetupMemeRenderer(invokeFn) {
                         clipboardData: dt
                     }));
                 } catch (e) {}
-            }
+            };
+            const finishInsertion = (useFallback) => {
+                if (insertionSettled) return;
+                insertionSettled = true;
+                if (insertionObserver) insertionObserver.disconnect();
+                if (useFallback) pasteFallback();
 
-            const shouldSend = typeof forceSend === "boolean"
-                ? forceSend
-                : (!libState || !libState.config || libState.config.pickerSendOnClick !== false);
-            if (shouldSend) {
-                window.setTimeout(() => {
-                    const sendBtn = composer.querySelector('[data-testid="send-button"]') ||
-                        composer.querySelector("button.agy-send-button");
-                    if (sendBtn && !sendBtn.disabled) {
-                        sendBtn.click();
-                        return;
-                    }
-                    try {
-                        editor.dispatchEvent(new KeyboardEvent("keydown", {
-                            key: "Enter",
-                            code: "Enter",
-                            keyCode: 13,
-                            which: 13,
-                            bubbles: true,
-                            cancelable: true
-                        }));
-                    } catch (e) {}
-                }, 90);
+                if (shouldSend) {
+                    window.setTimeout(() => {
+                        const sendBtn = composer.querySelector('[data-testid="send-button"]') ||
+                            composer.querySelector("button.agy-send-button");
+                        if (sendBtn && !sendBtn.disabled) {
+                            sendBtn.click();
+                            return;
+                        }
+                        try {
+                            editor.dispatchEvent(new KeyboardEvent("keydown", {
+                                key: "Enter",
+                                code: "Enter",
+                                keyCode: 13,
+                                which: 13,
+                                bubbles: true,
+                                cancelable: true
+                            }));
+                        } catch (e) {}
+                    }, 90);
+                }
+            };
+
+            if (markerWasInserted()) {
+                finishInsertion(false);
+            } else {
+                if (typeof MutationObserver !== "undefined") {
+                    insertionObserver = new MutationObserver(() => {
+                        if (markerWasInserted()) finishInsertion(false);
+                    });
+                    insertionObserver.observe(editor, { childList: true, characterData: true, subtree: true });
+                }
+                // Give controlled editors time to reflect insertText before attempting paste.
+                window.setTimeout(() => finishInsertion(!markerWasInserted()), 120);
             }
         });
     }
@@ -1361,6 +1384,10 @@ function __agSetupMemeRenderer(invokeFn) {
 
     function renderBoard() {
         if (!boardEl) return;
+        if (gridResizeObserver) {
+            gridResizeObserver.disconnect();
+            gridResizeObserver = null;
+        }
         boardEl.innerHTML = "";
 
         const cfg = (libState && libState.config) || { pickerSendOnClick: true };
@@ -1622,6 +1649,18 @@ function __agSetupMemeRenderer(invokeFn) {
                     insertMemeIntoComposer(activeComposer, item, forceSend);
                 });
                 grid.appendChild(cell);
+            }
+            const updateGridCellSize = () => {
+                // Reserve the scrollbar gutter and size each implicit row explicitly.
+                // This avoids aspect-ratio/percentage-height cycles when the list scrolls.
+                const innerWidth = Math.max(0, grid.clientWidth - 20 - 18);
+                const cellSize = Math.max(48, Math.floor(innerWidth / 4));
+                grid.style.setProperty("--ag-meme-cell-size", cellSize + "px");
+            };
+            updateGridCellSize();
+            if (typeof ResizeObserver !== "undefined") {
+                gridResizeObserver = new ResizeObserver(updateGridCellSize);
+                gridResizeObserver.observe(grid);
             }
         }
 

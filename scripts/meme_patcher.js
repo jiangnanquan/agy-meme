@@ -1650,22 +1650,25 @@ function __agSetupMemeRenderer(invokeFn) {
                 });
                 grid.appendChild(cell);
             }
-            const updateGridCellSize = () => {
-                // Reserve the scrollbar gutter and size each implicit row explicitly.
-                // This avoids aspect-ratio/percentage-height cycles when the list scrolls.
-                const innerWidth = Math.max(0, grid.clientWidth - 20 - 18);
-                const cellSize = Math.max(48, Math.floor(innerWidth / 4));
-                grid.style.setProperty("--ag-meme-cell-size", cellSize + "px");
-            };
             updateGridCellSize();
-            if (typeof ResizeObserver !== "undefined") {
-                gridResizeObserver = new ResizeObserver(updateGridCellSize);
-                gridResizeObserver.observe(grid);
-            }
         }
 
+        const updateGridCellSize = () => {
+            // Reserve the scrollbar gutter and size each implicit row explicitly.
+            // This avoids aspect-ratio/percentage-height cycles when the list scrolls.
+            if (!grid.isConnected || grid.clientWidth <= 0) return;
+            const innerWidth = Math.max(0, grid.clientWidth - 20 - 18);
+            const cellSize = Math.max(48, Math.floor(innerWidth / 4));
+            grid.style.setProperty("--ag-meme-cell-size", cellSize + "px");
+        };
+
         renderGridOnly();
+        if (typeof ResizeObserver !== "undefined") {
+            gridResizeObserver = new ResizeObserver(updateGridCellSize);
+            gridResizeObserver.observe(grid);
+        }
         window.requestAnimationFrame(() => {
+            updateGridCellSize();
             if (searchInp.isConnected) searchInp.focus();
         });
     }
@@ -1693,6 +1696,10 @@ function __agSetupMemeRenderer(invokeFn) {
     function closeBoard() {
         boardOpen = false;
         boardState.importDraft = null;
+        if (gridResizeObserver) {
+            gridResizeObserver.disconnect();
+            gridResizeObserver = null;
+        }
         if (boardEl) boardEl.style.display = "none";
         const activeBtns = document.querySelectorAll('[data-ag-meme-trigger="true"][data-active="true"]');
         for (let i = 0; i < activeBtns.length; i++) {

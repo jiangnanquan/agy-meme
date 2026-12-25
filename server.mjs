@@ -101,7 +101,7 @@ function expandHome(p) {
 function readConfig() {
   const def = {
     enabled: true,
-    pickerSendOnClick: true,
+    pickerSendOnClick: false,
     layoutMode: 'inline',
     stickerSize: 168,
     activePacks: ['gemini-neko'],

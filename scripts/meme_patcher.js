@@ -74,7 +74,7 @@ function __agRegisterMemeIpcHandlers(electron_1) {
     function readConfig() {
         const def = {
             enabled: true,
-            pickerSendOnClick: true,
+            pickerSendOnClick: false,
             layoutMode: "inline",
             stickerSize: 168,
             activePacks: ["gemini-neko"],
@@ -92,7 +92,7 @@ function __agRegisterMemeIpcHandlers(electron_1) {
                 : ["gemini-neko"];
             return {
                 enabled: parsed.enabled !== false,
-                pickerSendOnClick: parsed.pickerSendOnClick !== false,
+                pickerSendOnClick: false,
                 layoutMode: parsed.layoutMode === "stacked" ? "stacked" : "inline",
                 stickerSize: Number(parsed.stickerSize) > 60 ? Math.min(280, Number(parsed.stickerSize)) : 168,
                 activePacks,
@@ -108,7 +108,7 @@ function __agRegisterMemeIpcHandlers(electron_1) {
         const next = Object.assign({}, current);
         if (patch && typeof patch === "object") {
             if (typeof patch.enabled === "boolean") next.enabled = patch.enabled;
-            if (typeof patch.pickerSendOnClick === "boolean") next.pickerSendOnClick = patch.pickerSendOnClick;
+            if (typeof patch.pickerSendOnClick === "boolean") next.pickerSendOnClick = false;
             if (patch.layoutMode === "stacked" || patch.layoutMode === "inline") next.layoutMode = patch.layoutMode;
             if (Number.isFinite(Number(patch.stickerSize)) && Number(patch.stickerSize) >= 80) {
                 next.stickerSize = Math.min(280, Math.round(Number(patch.stickerSize)));
@@ -471,12 +471,13 @@ function __agSetupMemeRenderer(invokeFn) {
     const blobCache = new Map();
 
     function getActiveMemeConfig() {
-        return (libState && libState.config) || configOverride || { enabled: true, pickerSendOnClick: true, stickerSize: 168 };
+        return (libState && libState.config) || configOverride || { enabled: true, pickerSendOnClick: false, stickerSize: 168 };
     }
 
     let boardEl = null;
     let boardOpen = false;
     let activeComposer = null;
+    let savedComposerSelection = null;
     let gridResizeObserver = null;
     let boardState = {
         mood: "all",
@@ -693,7 +694,7 @@ function __agSetupMemeRenderer(invokeFn) {
                 }
                 const memes = Array.isArray(res.memes) ? res.memes : [];
                 const packs = Array.isArray(res.packs) ? res.packs : [];
-                const config = Object.assign({ enabled: true, pickerSendOnClick: true, stickerSize: 168 }, res.config || {});
+                const config = Object.assign({ enabled: true, pickerSendOnClick: false, stickerSize: 168 }, res.config || {}, { pickerSendOnClick: false });
                 if (configOverride && configOverrideSeq > reqSeq) {
                     Object.assign(config, configOverride);
                 } else {
@@ -1262,95 +1263,228 @@ function __agSetupMemeRenderer(invokeFn) {
         }
     }
 
-    function insertMemeIntoComposer(composer, meme, forceSend) {
+    function findComposerEditor(composer) {
+        if (!composer || !composer.querySelector) return null;
+        return composer.querySelector('[data-lexical-editor="true"], [contenteditable="true"], textarea');
+    }
+
+    function captureComposerSelection(composer) {
+        const editor = findComposerEditor(composer);
+        if (!editor) return null;
+        if (editor.tagName === "TEXTAREA") {
+            return {
+                kind: "textarea",
+                editor,
+                start: typeof editor.selectionStart === "number" ? editor.selectionStart : String(editor.value || "").length,
+                end: typeof editor.selectionEnd === "number" ? editor.selectionEnd : String(editor.value || "").length
+            };
+        }
+        if (typeof window.getSelection !== "function") return null;
+        const sel = window.getSelection();
+        if (!sel || sel.rangeCount === 0) return null;
+        try {
+            const range = sel.getRangeAt(0);
+            if (!range || !editor.contains(range.startContainer) || !editor.contains(range.endContainer)) {
+                return null;
+            }
+            return { kind: "range", editor, range: range.cloneRange() };
+        } catch (err) {
+            console.warn("[AG-UX Meme] capture selection failed:", err && err.message ? err.message : err);
+            return null;
+        }
+    }
+
+    function computeAppendPayload(rawText, marker) {
+        const text = String(rawText || "");
+        if (!text.trim() || /[\r\n]$/.test(text)) return marker;
+        return "\n" + marker;
+    }
+
+    function isRangeAtEditorEnd(editor, range) {
+        if (!editor || !range || typeof document.createRange !== "function") return true;
+        try {
+            const tail = document.createRange();
+            tail.selectNodeContents(editor);
+            tail.setStart(range.endContainer, range.endOffset);
+            return tail.toString().length === 0;
+        } catch (err) {
+            console.warn("[AG-UX Meme] range tail check failed:", err && err.message ? err.message : err);
+            return true;
+        }
+    }
+
+    function createEditorEndRange(editor) {
+        if (!editor || typeof document.createRange !== "function") return null;
+        const range = document.createRange();
+        let leaf = editor;
+        while (leaf.lastChild) {
+            if (leaf.lastChild.nodeType === 1 && leaf.lastChild.tagName === "BR" && leaf.childNodes.length === 1) {
+                break;
+            }
+            leaf = leaf.lastChild;
+        }
+        if (leaf.nodeType === 3) {
+            const len = leaf.nodeValue ? leaf.nodeValue.length : 0;
+            range.setStart(leaf, len);
+            range.collapse(true);
+        } else {
+            range.selectNodeContents(leaf);
+            range.collapse(false);
+        }
+        return range;
+    }
+
+    function restoreComposerFocusAndCaret(editor, collapseToEnd) {
+        if (!editor || !editor.isConnected) return;
+        try {
+            editor.focus();
+        } catch (err) {
+            console.warn("[AG-UX Meme] focus failed:", err && err.message ? err.message : err);
+            return;
+        }
+        if (typeof window.getSelection !== "function" || typeof document.createRange !== "function") return;
+        try {
+            const sel = window.getSelection();
+            if (!sel) return;
+            const lostSelection = sel.rangeCount === 0 || !sel.anchorNode || !editor.contains(sel.anchorNode);
+            const notAtEnd = collapseToEnd && !lostSelection && !isRangeAtEditorEnd(editor, sel.getRangeAt(0));
+            if (lostSelection || notAtEnd) {
+                const range = createEditorEndRange(editor);
+                if (range) {
+                    sel.removeAllRanges();
+                    sel.addRange(range);
+                }
+            }
+        } catch (err) {
+            console.warn("[AG-UX Meme] caret restore failed:", err && err.message ? err.message : err);
+        }
+    }
+
+    function insertMemeIntoTextarea(editor, marker, capturedSel) {
+        const curVal = String(editor.value || "");
+        const hasValidSel = capturedSel && capturedSel.kind === "textarea" && capturedSel.editor === editor;
+        const start = hasValidSel ? Math.max(0, Math.min(capturedSel.start, curVal.length)) : curVal.length;
+        const end = hasValidSel ? Math.max(start, Math.min(capturedSel.end, curVal.length)) : curVal.length;
+        const insertAtEnd = start === curVal.length && end === curVal.length;
+        const payload = insertAtEnd ? computeAppendPayload(curVal, marker) : marker;
+        const nextVal = curVal.slice(0, start) + payload + curVal.slice(end);
+        const nextCaret = start + payload.length;
+
+        const proto = typeof window.HTMLTextAreaElement === "function" ? window.HTMLTextAreaElement.prototype : null;
+        const valueSetter = proto ? Object.getOwnPropertyDescriptor(proto, "value") : null;
+        if (valueSetter && typeof valueSetter.set === "function") {
+            valueSetter.set.call(editor, nextVal);
+        } else {
+            editor.value = nextVal;
+        }
+        editor.focus();
+        if (typeof editor.setSelectionRange === "function") {
+            editor.setSelectionRange(nextCaret, nextCaret);
+        }
+        if (typeof Event === "function") {
+            editor.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+    }
+
+    function insertMemeIntoContentEditable(editor, marker, capturedSel) {
+        let insertAtEnd = true;
+        try {
+            const sel = typeof window.getSelection === "function" ? window.getSelection() : null;
+            if (sel) {
+                const canUseSaved = capturedSel &&
+                    capturedSel.kind === "range" &&
+                    capturedSel.editor === editor &&
+                    capturedSel.range &&
+                    editor.contains(capturedSel.range.startContainer) &&
+                    editor.contains(capturedSel.range.endContainer) &&
+                    !isRangeAtEditorEnd(editor, capturedSel.range);
+                if (canUseSaved) {
+                    insertAtEnd = false;
+                    sel.removeAllRanges();
+                    sel.addRange(capturedSel.range);
+                } else {
+                    const range = createEditorEndRange(editor);
+                    if (range) {
+                        sel.removeAllRanges();
+                        sel.addRange(range);
+                    }
+                }
+            }
+        } catch (err) {
+            console.warn("[AG-UX Meme] prepare selection failed:", err && err.message ? err.message : err);
+        }
+
+        const before = editor.textContent || "";
+        const payload = insertAtEnd ? computeAppendPayload(before, marker) : marker;
+        const countMarker = (text) => String(text || "").split(marker).length - 1;
+        const beforeCount = countMarker(before);
+
+        try {
+            if (typeof document.execCommand === "function") {
+                document.execCommand("insertText", false, payload);
+            }
+        } catch (err) {
+            console.warn("[AG-UX Meme] execCommand insertText failed:", err && err.message ? err.message : err);
+        }
+
+        let insertionSettled = false;
+        let insertionObserver = null;
+        const markerWasInserted = () => countMarker(editor.textContent) > beforeCount;
+        const pasteFallback = () => {
+            try {
+                if (typeof DataTransfer !== "function" || typeof ClipboardEvent !== "function") return;
+                const dt = new DataTransfer();
+                dt.setData("text/plain", payload);
+                editor.dispatchEvent(new ClipboardEvent("paste", {
+                    bubbles: true,
+                    cancelable: true,
+                    clipboardData: dt
+                }));
+            } catch (err) {
+                console.warn("[AG-UX Meme] paste fallback failed:", err && err.message ? err.message : err);
+            }
+        };
+        const finishInsertion = (useFallback) => {
+            if (insertionSettled) return;
+            insertionSettled = true;
+            if (insertionObserver) insertionObserver.disconnect();
+            if (useFallback) pasteFallback();
+            // 仅插入并恢复焦点与光标，严禁自动触发发送按钮或回车提交
+            restoreComposerFocusAndCaret(editor, insertAtEnd);
+        };
+
+        if (markerWasInserted()) {
+            finishInsertion(false);
+        } else {
+            if (typeof MutationObserver !== "undefined") {
+                insertionObserver = new MutationObserver(() => {
+                    if (markerWasInserted()) finishInsertion(false);
+                });
+                insertionObserver.observe(editor, { childList: true, characterData: true, subtree: true });
+            }
+            // Give controlled editors time to reflect insertText before attempting paste.
+            window.setTimeout(() => finishInsertion(!markerWasInserted()), 120);
+        }
+    }
+
+    function insertMemeIntoComposer(composer, meme) {
         if (!composer || !meme) return;
         const caption = String(meme.caption || meme.keywords || meme.file_name || "表情包").slice(0, 80);
         const marker = "[表情: " + caption + "]";
-        const editor = composer.querySelector('[data-lexical-editor="true"], [contenteditable="true"]');
+        const editor = findComposerEditor(composer);
         if (!editor) return;
 
+        const capturedSel = savedComposerSelection;
         closeBoard();
         editor.focus();
 
         window.requestAnimationFrame(() => {
+            if (!editor.isConnected) return;
             editor.focus();
-            try {
-                const sel = window.getSelection();
-                const range = document.createRange();
-                range.selectNodeContents(editor);
-                range.collapse(false);
-                if (sel) {
-                    sel.removeAllRanges();
-                    sel.addRange(range);
-                }
-            } catch (e) {}
-
-            const curTrim = (editor.textContent || "").trim();
-            const payload = curTrim ? ("\n" + marker) : marker;
-            const before = editor.textContent || "";
-            const countMarker = (text) => String(text || "").split(marker).length - 1;
-            const beforeCount = countMarker(before);
-
-            try {
-                document.execCommand("insertText", false, payload);
-            } catch (e) {}
-
-            const shouldSend = typeof forceSend === "boolean"
-                ? forceSend
-                : (!libState || !libState.config || libState.config.pickerSendOnClick !== false);
-            let insertionSettled = false;
-            let insertionObserver = null;
-            const markerWasInserted = () => countMarker(editor.textContent) > beforeCount;
-            const pasteFallback = () => {
-                try {
-                    const dt = new DataTransfer();
-                    dt.setData("text/plain", payload);
-                    editor.dispatchEvent(new ClipboardEvent("paste", {
-                        bubbles: true,
-                        cancelable: true,
-                        clipboardData: dt
-                    }));
-                } catch (e) {}
-            };
-            const finishInsertion = (useFallback) => {
-                if (insertionSettled) return;
-                insertionSettled = true;
-                if (insertionObserver) insertionObserver.disconnect();
-                if (useFallback) pasteFallback();
-
-                if (shouldSend) {
-                    window.setTimeout(() => {
-                        const sendBtn = composer.querySelector('[data-testid="send-button"]') ||
-                            composer.querySelector("button.agy-send-button");
-                        if (sendBtn && !sendBtn.disabled) {
-                            sendBtn.click();
-                            return;
-                        }
-                        try {
-                            editor.dispatchEvent(new KeyboardEvent("keydown", {
-                                key: "Enter",
-                                code: "Enter",
-                                keyCode: 13,
-                                which: 13,
-                                bubbles: true,
-                                cancelable: true
-                            }));
-                        } catch (e) {}
-                    }, 90);
-                }
-            };
-
-            if (markerWasInserted()) {
-                finishInsertion(false);
+            if (editor.tagName === "TEXTAREA") {
+                insertMemeIntoTextarea(editor, marker, capturedSel);
             } else {
-                if (typeof MutationObserver !== "undefined") {
-                    insertionObserver = new MutationObserver(() => {
-                        if (markerWasInserted()) finishInsertion(false);
-                    });
-                    insertionObserver.observe(editor, { childList: true, characterData: true, subtree: true });
-                }
-                // Give controlled editors time to reflect insertText before attempting paste.
-                window.setTimeout(() => finishInsertion(!markerWasInserted()), 120);
+                insertMemeIntoContentEditable(editor, marker, capturedSel);
             }
         });
     }
@@ -1390,8 +1524,6 @@ function __agSetupMemeRenderer(invokeFn) {
         }
         boardEl.innerHTML = "";
 
-        const cfg = (libState && libState.config) || { pickerSendOnClick: true };
-        const sendOnClick = cfg.pickerSendOnClick !== false;
         const totalCount = libState && Array.isArray(libState.memes) ? libState.memes.length : 0;
 
         const head = document.createElement("div");
@@ -1410,23 +1542,6 @@ function __agSetupMemeRenderer(invokeFn) {
 
         const headActs = document.createElement("div");
         headActs.className = "ag-meme-head-acts";
-
-        const modeBtn = document.createElement("button");
-        modeBtn.type = "button";
-        modeBtn.className = "ag-meme-pill-btn";
-        modeBtn.setAttribute("data-on", sendOnClick ? "true" : "false");
-        modeBtn.textContent = sendOnClick ? "⚡ 点图直发" : "✏️ 仅填框";
-        modeBtn.title = sendOnClick ? "点击切换为：仅填入输入框（不自动发送）" : "点击切换为：点图直接发送";
-        modeBtn.addEventListener("click", () => {
-            const nextVal = !sendOnClick;
-            invokeFn("ag-ux:meme-save-config", { pickerSendOnClick: nextVal }).then((res) => {
-                if (res && res.ok && libState) {
-                    libState.config = res.config;
-                    renderBoard();
-                    syncMemeSettingsRow();
-                }
-            });
-        });
 
         const addBtn = document.createElement("button");
         addBtn.type = "button";
@@ -1460,7 +1575,6 @@ function __agSetupMemeRenderer(invokeFn) {
         dirBtn.title = "在 Finder 中打开 ~/.gemini/meme-packs 目录";
         dirBtn.addEventListener("click", () => invokeFn("ag-ux:meme-open-pack-dir"));
 
-        headActs.appendChild(modeBtn);
         headActs.appendChild(addBtn);
         headActs.appendChild(dirBtn);
         head.appendChild(headLeft);
@@ -1593,7 +1707,7 @@ function __agSetupMemeRenderer(invokeFn) {
         foot.className = "ag-meme-foot";
         const footCap = document.createElement("span");
         footCap.className = "ag-meme-foot-cap";
-        footCap.textContent = sendOnClick ? "点击贴纸立即发送 · 按住 Shift 点击仅填入框内" : "点击贴纸插入输入框 · 按住 Shift 点击立即发送";
+        footCap.textContent = "点击贴纸插入输入框 · 可继续打字后手动发送";
         foot.appendChild(footCap);
         boardEl.appendChild(foot);
 
@@ -1642,11 +1756,10 @@ function __agSetupMemeRenderer(invokeFn) {
                     footCap.textContent = "[" + item.tag + "] " + item.caption;
                 });
                 cell.addEventListener("mouseleave", () => {
-                    footCap.textContent = sendOnClick ? "点击贴纸立即发送 · 按住 Shift 点击仅填入" : "点击贴纸插入输入框 · 按住 Shift 点击直发";
+                    footCap.textContent = "点击贴纸插入输入框 · 可继续打字后手动发送";
                 });
-                cell.addEventListener("click", (e) => {
-                    const forceSend = e.shiftKey ? !sendOnClick : sendOnClick;
-                    insertMemeIntoComposer(activeComposer, item, forceSend);
+                cell.addEventListener("click", () => {
+                    insertMemeIntoComposer(activeComposer, item);
                 });
                 grid.appendChild(cell);
             }
@@ -1676,6 +1789,13 @@ function __agSetupMemeRenderer(invokeFn) {
     function openBoard(composer, triggerBtn) {
         ensureMemeStyle();
         activeComposer = composer;
+        const freshSel = captureComposerSelection(composer);
+        const editor = findComposerEditor(composer);
+        if (freshSel) {
+            savedComposerSelection = freshSel;
+        } else if (savedComposerSelection && savedComposerSelection.editor !== editor) {
+            savedComposerSelection = null;
+        }
         if (!boardEl || !boardEl.isConnected) {
             boardEl = document.createElement("div");
             boardEl.className = "ag-meme-board";
@@ -1695,6 +1815,7 @@ function __agSetupMemeRenderer(invokeFn) {
 
     function closeBoard() {
         boardOpen = false;
+        savedComposerSelection = null;
         boardState.importDraft = null;
         if (gridResizeObserver) {
             gridResizeObserver.disconnect();
@@ -1750,6 +1871,11 @@ function __agSetupMemeRenderer(invokeFn) {
             btn.title = "Gemini 猫娘表情包 (⌘⇧M)";
             btn.innerHTML = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M5 10V5.5L8.5 8.2A7.5 7.5 0 0 1 12 7.5c1.25 0 2.43.28 3.5.7L19 5.5V10c.65 1.05 1 2.28 1 3.6 0 3.98-3.58 6.9-8 6.9s-8-2.92-8-6.9c0-1.32.35-2.55 1-3.6Z"/><circle cx="9.2" cy="13.2" r="1" fill="currentColor" stroke="none"/><circle cx="14.8" cy="13.2" r="1" fill="currentColor" stroke="none"/><path d="M10.2 16c.5.55 1.2.7 1.8.2.6.5 1.3.35 1.8-.2"/></svg>';
 
+            btn.addEventListener("mousedown", () => {
+                if (!boardOpen) {
+                    savedComposerSelection = captureComposerSelection(composer);
+                }
+            });
             btn.addEventListener("click", (e) => {
                 e.preventDefault();
                 e.stopPropagation();
@@ -1812,27 +1938,10 @@ function __agSetupMemeRenderer(invokeFn) {
 
                 const descEl = document.createElement("span");
                 descEl.className = "text-xs text-muted-foreground whitespace-pre-wrap";
-                descEl.textContent = isEnUi ? "Render [表情: ...] markers in chat bubbles as Neko stickers, with an inline picker & zoom viewer." : "开启后将聊天中的 [表情: ...] 渲染为猫娘贴纸，并在输入框工具栏提供表情面板与点击放大。";
+                descEl.textContent = isEnUi ? "Render [表情: ...] markers in chat bubbles as Neko stickers, with a click-to-insert composer picker & zoom viewer." : "开启后将聊天中的 [表情: ...] 渲染为猫娘贴纸，点击面板贴纸插入输入框后可继续编辑再发送。";
 
                 const quickActs = document.createElement("div");
                 quickActs.className = "flex items-center gap-2 pt-0.5";
-
-                const sendModeBtn = document.createElement("button");
-                sendModeBtn.type = "button";
-                sendModeBtn.setAttribute("data-ag-meme-sendmode", "true");
-                sendModeBtn.className = "text-[11px] px-2 py-0.5 rounded-md border border-border bg-secondary/60 hover:bg-secondary text-foreground cursor-pointer";
-                sendModeBtn.addEventListener("click", () => {
-                    const cur = getActiveMemeConfig().pickerSendOnClick !== false;
-                    invokeFn("ag-ux:meme-save-config", { pickerSendOnClick: !cur }).then((res) => {
-                        if (res && res.ok) {
-                            configOverrideSeq++;
-                            configOverride = res.config;
-                            if (libState) libState.config = res.config;
-                            syncMemeSettingsRow();
-                            if (boardOpen) renderBoard();
-                        }
-                    });
-                });
 
                 const openDirBtn = document.createElement("button");
                 openDirBtn.type = "button";
@@ -1840,7 +1949,6 @@ function __agSetupMemeRenderer(invokeFn) {
                 openDirBtn.textContent = isEnUi ? "Open Packs Folder" : "打开图库文件夹";
                 openDirBtn.addEventListener("click", () => invokeFn("ag-ux:meme-open-pack-dir"));
 
-                quickActs.appendChild(sendModeBtn);
                 quickActs.appendChild(openDirBtn);
 
                 leftCol.appendChild(labelWrap);
@@ -1882,20 +1990,12 @@ function __agSetupMemeRenderer(invokeFn) {
             }
 
             const enabledNow = cfg.enabled !== false;
-            const sendOnClickNow = cfg.pickerSendOnClick !== false;
             const switchBtn = row.querySelector('[data-ag-meme-main-switch="true"]');
-            const sendModeBtn = row.querySelector('[data-ag-meme-sendmode="true"]');
             if (switchBtn) {
                 switchBtn.setAttribute("aria-checked", enabledNow ? "true" : "false");
                 switchBtn.className = "relative inline-flex items-center rounded-full transition-colors duration-200 ease-in-out shrink-0 h-6 w-11 cursor-pointer " + (enabledNow ? "bg-primary" : "bg-secondary");
                 const thumb = switchBtn.firstElementChild;
                 if (thumb) thumb.style.transform = enabledNow ? "translateX(24px)" : "translateX(4px)";
-            }
-            if (sendModeBtn) {
-                const nextModeText = isEnUi ? (sendOnClickNow ? "Mode: Click to Send" : "Mode: Insert Only") : (sendOnClickNow ? "点击模式：点图直发" : "点击模式：先填入输入框");
-                if (sendModeBtn.textContent !== nextModeText) {
-                    sendModeBtn.textContent = nextModeText;
-                }
             }
         }
     }
@@ -2839,7 +2939,7 @@ function seedDefaultPacks(quiet = false) {
     if (!fs.existsSync(configPath)) {
         const defCfg = {
             enabled: true,
-            pickerSendOnClick: true,
+            pickerSendOnClick: false,
             layoutMode: "inline",
             stickerSize: 168,
             activePacks: ["gemini-neko"],

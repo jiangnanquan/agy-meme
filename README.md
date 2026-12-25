@@ -30,7 +30,7 @@ It bundles 48 universal, zero-text, 100% style-consistent RGBA die-cut purple-bl
   - AI responses containing `[表情: 描述]` automatically render as crisp inline sticker cards (default 148px with click-to-lightbox zoom, right-click actions, and toggleable/clean mode).
   - User messages sent with stickers also render cleanly inside `[data-testid="user-message-bubble"]`.
 - **Inline Composer Sticker Picker (`Cmd+Shift+M` / `Ctrl+Shift+M`)**:
-  - Mood tabs (`happy`, `angry`, `sad`, `shy`, `confused`, `daily`), keyword search, recently used strip, click-to-insert vs click-to-send toggle, and one-click custom local image import.
+  - Mood tabs (`happy`, `angry`, `sad`, `shy`, `confused`, `daily`), keyword search, recently used strip, click-to-insert into the composer (keeping existing drafts so you can keep typing before sending), and one-click custom local image import.
 - **Native MCP Server (`server.mjs`, zero npm dependencies)**:
   - Tools: `send_meme`, `meme_list`, `learn_meme`, `meme_update`.
   - Reads `~/.gemini/meme-packs/` (seeded automatically from the bundled `packs/gemini-neko/` pack on first launch via copy-on-write, so your custom stickers survive plugin upgrades).
@@ -41,7 +41,7 @@ It bundles 48 universal, zero-text, 100% style-consistent RGBA die-cut purple-bl
   - `./uninstall.sh` cleanly strips only the Meme blocks without removing EXO UX enhancements or other tweaks.
   - **Official Chinese UI note (2026-12-25)**: Antigravity 2.43+ ships official Chinese; no third-party localization is needed. This repo no longer depends on `antigravity-desktop-cn` for translations. The native MCP server, skills and sticker packs live in `~/.gemini/config/plugins/agy-meme` and survive official app updates; only the inline renderer/IPC overlay in `app.asar` must be re-applied after each official update (one command with `agy-desktop-exo` / `agy_desktop_sync.sh --apply`).
 - **Settings UI Card**:
-  - Automatically mounts sticker controls inside **Settings -> Appearance** (or **Chat Width** / **设置 -> 外观 -> 聊天宽度**), supporting enable toggle, auto-send vs insert mode, compact sticker size, and pack refresh.
+  - Automatically mounts sticker controls inside **Settings -> Appearance** (or **Chat Width** / **设置 -> 外观 -> 聊天宽度**), supporting enable toggle, compact sticker size, and pack refresh.
 
 ---
 

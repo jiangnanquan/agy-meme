@@ -30,7 +30,7 @@
   - AI 回复中的 `[表情: 描述]` 自动渲染为高清 WebP 贴纸卡片（支持点击灯箱大图放大、右键操作）。
   - 用户通过面板发送的表情也会在 `[data-testid="user-message-bubble"]` 气泡中正确渲染。
 - **输入框猫娘表情面板（快捷键 `Cmd+Shift+M` / `Ctrl+Shift+M`）**：
-  - 支持情绪分组切换、关键词搜索、最近使用记录、点选即发 / 点选插入双模式，以及一键从本地导入自定义图片扩充图库。
+  - 支持情绪分组切换、关键词搜索、最近使用记录、点击贴纸插入输入框（保留已有草稿，方便继续打字后自行发送），以及一键从本地导入自定义图片扩充图库。
 - **零外部依赖原生 MCP 服务（`server.mjs`）**：
   - 提供 `send_meme`、`meme_list`、`learn_meme`、`meme_update` 四个 MCP 工具。
   - 图库采用写时复制（Copy-on-Write）设计：首次启动自动将随插件分发的 `packs/gemini-neko/` 初始化到 `~/.gemini/meme-packs/`，后续插件升级不会覆盖你的自定义贴纸与描述微调。
@@ -42,7 +42,7 @@
   - `./uninstall.sh` 仅精准剥离 Meme 标记块，完好保留 EXO UX 增强与其他补丁。
   - **官方中文 UI 说明（2026-12-25）**：Antigravity 2.43+ 已内置官方中文，无需第三方汉化；本仓库不再依赖 `antigravity-desktop-cn` 提供翻译。MCP 服务器、技能与贴纸包位于 `~/.gemini/config/plugins/agy-meme`，官方升级后会自动保留；只有 `app.asar` 内的气泡渲染器/IPC 叠加层需要每次官方更新后重新叠加（用 `agy-desktop-exo` / `agy_desktop_sync.sh --apply` 一条命令即可）。
 - **设置面板原生集成**：
-  - 自动挂载到 **设置 → 外观 → 聊天宽度**（英文原版挂载于 **Settings → Appearance → Chat Width**）设置卡片，可随时开关贴纸渲染、切换点击直发与小图模式。
+  - 自动挂载到 **设置 → 外观 → 聊天宽度**（英文原版挂载于 **Settings → Appearance → Chat Width**）设置卡片，可随时开关贴纸渲染与小图模式。
 
 ---
 

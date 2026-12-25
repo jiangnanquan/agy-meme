@@ -39,7 +39,8 @@
   - `rules/AGENTS.md` 同步约束 Agent 在非桌面端完全静默隔离。
 - **无损 ASAR 叠加注入与剥离**：
   - `./install.sh` 仅以标记块形式将 Meme 渲染器与 IPC 叠加到当前 `app.asar`；
-  - `./uninstall.sh` 仅精准剥离 Meme 标记块，完好保留 `antigravity-desktop-cn` 的中文汉化与扩展增强。
+  - `./uninstall.sh` 仅精准剥离 Meme 标记块，完好保留 EXO UX 增强与其他补丁。
+  - **官方中文 UI 说明（2026-12-25）**：Antigravity 2.43+ 已内置官方中文，无需第三方汉化；本仓库不再依赖 `antigravity-desktop-cn` 提供翻译。MCP 服务器、技能与贴纸包位于 `~/.gemini/config/plugins/agy-meme`，官方升级后会自动保留；只有 `app.asar` 内的气泡渲染器/IPC 叠加层需要每次官方更新后重新叠加（用 `agy-desktop-exo` / `agy_desktop_sync.sh --apply` 一条命令即可）。
 - **设置面板原生集成**：
   - 自动挂载到 **设置 → 外观 → 聊天宽度**（英文原版挂载于 **Settings → Appearance → Chat Width**）设置卡片，可随时开关贴纸渲染、切换点击直发与小图模式。
 
@@ -113,7 +114,7 @@ cd agy-meme
 # 只读查看当前桌面端注入状态
 node scripts/meme_patcher.js --status
 
-# 仅剥离 Meme 补丁（叠加汉化时完好保留中文汉化）
+# 仅剥离 Meme 补丁（叠加 EXO UX 时完好保留 EXO 增强）
 ./uninstall.sh
 
 # 彻底卸载并删除插件目录（加 --purge-packs 可一并删除 ~/.gemini/meme-packs）
@@ -122,12 +123,11 @@ node scripts/meme_patcher.js --status
 
 ---
 
-## 与 `antigravity-desktop-cn` 叠加使用
+## 官方中文 UI 与 Antigravity 升级
 
-若你同时使用 [`antigravity-desktop-cn`](https://github.com/Silas-02/antigravity-desktop-cn)：
-1. 先运行汉化安装脚本（`antigravity-desktop-cn/install.sh`）。
-2. 再运行 `agy-meme/install.sh`，补丁器会自动保留汉化内容并在其上叠加 Meme 渲染器。
-3. 若使用 `q-zh-agent` 多端汉化中枢，执行同步后会自动在汉化之上串联叠加 `agy-meme`。
+- **中文界面已官宣内置**：把 Antigravity 升级到 **2.43.1+**，在 **设置 → 外观 → 语言 → 简体中文** 选择即可。原第三方汉化项目 `antigravity-desktop-cn` 已退役封存，请勿在 2.43+ 上继续叠加旧汉化。
+- **可选 EXO UX 叠加**：若同时使用 [`agy-desktop-exo`](https://github.com/jiangnanquan/agy-desktop-exo)，运行其安装脚本（`./install.sh --with-context`）或同步脚本 `--apply`，会先注入 EXO UX 再自动叠加 `agy-meme`。卸载 `agy-meme` 不会破坏 EXO UX。
+- **官方升级会替换 `app.asar`**：`agy-meme` 的气泡内联渲染与输入框选择器依赖写入 `app.asar`/`preload.js` 的叠加层，因此每次官方更新后需要重新注入；MCP 服务器、技能与贴纸图库仍保存在 `~/.gemini/config/plugins/agy-meme` 与 `~/.gemini/meme-packs`，不会丢失。截至 Antigravity 2.43.1，官方插件 API（Sidecar 面板 / MCP Apps 工具卡片）无法改写主聊天消息气泡或输入框，所以完整 UI 体验仍需这层薄叠加。
 
 ---
 

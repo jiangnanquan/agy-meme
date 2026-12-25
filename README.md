@@ -37,8 +37,9 @@ It bundles 48 universal, zero-text, 100% style-consistent RGBA die-cut purple-bl
 - **Strict CLI Isolation (`Desktop` vs `CLI`)**:
   - Host process detection checks `PLUGIN_DATA` + process tree (`/bin/ps` on POSIX) so `send_meme` / `meme_list` refuse to run in `agy` CLI / IDE / ACP hosts, and `rules/AGENTS.md` enforces the same host gate on the prompt side.
 - **Non-Destructive ASAR Overlay**:
-  - `./install.sh` layers only the marked Meme IPC + Renderer blocks onto Antigravity's `app.asar` (works on vanilla English Antigravity OR on top of localized `antigravity-desktop-cn`).
-  - `./uninstall.sh` cleanly strips only the Meme blocks without removing Chinese localization or other tweaks.
+  - `./install.sh` layers only the marked Meme IPC + Renderer blocks onto Antigravity's `app.asar` (works with the official Antigravity UI, including official Chinese on 2.43+, and can stack on top of `agy-desktop-exo` EXO UX enhancements).
+  - `./uninstall.sh` cleanly strips only the Meme blocks without removing EXO UX enhancements or other tweaks.
+  - **Official Chinese UI note (2026-12-25)**: Antigravity 2.43+ ships official Chinese; no third-party localization is needed. This repo no longer depends on `antigravity-desktop-cn` for translations. The native MCP server, skills and sticker packs live in `~/.gemini/config/plugins/agy-meme` and survive official app updates; only the inline renderer/IPC overlay in `app.asar` must be re-applied after each official update (one command with `agy-desktop-exo` / `agy_desktop_sync.sh --apply`).
 - **Settings UI Card**:
   - Automatically mounts sticker controls inside **Settings -> Appearance** (or **Chat Width** / **设置 -> 外观 -> 聊天宽度**), supporting enable toggle, auto-send vs insert mode, compact sticker size, and pack refresh.
 
@@ -112,7 +113,7 @@ cd agy-meme
 # Read-only status check
 node scripts/meme_patcher.js --status
 
-# Non-destructive strip of Meme renderer + IPC (preserves localization if stacked)
+# Non-destructive strip of Meme renderer + IPC (preserves EXO UX enhancements if stacked)
 ./uninstall.sh
 
 # Full removal including plugin files (add --purge-packs to also remove ~/.gemini/meme-packs)
@@ -121,12 +122,11 @@ node scripts/meme_patcher.js --status
 
 ---
 
-## Stacking With `antigravity-desktop-cn`
+## Official Chinese UI & Updating Antigravity
 
-If you also use `antigravity-desktop-cn`:
-1. Install or upgrade localization first (`antigravity-desktop-cn/install.sh`).
-2. Run `agy-meme/install.sh` — `meme_patcher.js` detects your localized `app.asar` and overlays only the Meme IPC and renderer blocks on top.
-3. Uninstalling `agy-meme` leaves Chinese localization intact.
+- **Chinese UI is official now**: update Antigravity to **2.43.1+**, then choose **Settings → Appearance → Language → 简体中文**. The old third-party Chinese localization of `antigravity-desktop-cn` is retired and archived; do not stack it on 2.43+.
+- **Optional EXO UX stack**: if you use [`agy-desktop-exo`](https://github.com/jiangnanquan/agy-desktop-exo), run its installer (`./install.sh --with-context`) or the sync script's `--apply`; it applies EXO UX first and then re-applies `agy-meme` on top. Uninstalling `agy-meme` leaves EXO UX intact.
+- **Official updates replace `app.asar`**: `agy-meme`'s inline bubble renderer and composer picker are injected into `app.asar`/`preload.js`, so those overlays disappear after each official update and need re-injection. The MCP server, skills and sticker library stay intact in `~/.gemini/config/plugins/agy-meme` and `~/.gemini/meme-packs`. As of Antigravity 2.43.1, official plugin APIs (sidecar panes / MCP Apps tool cards) cannot rewrite main chat bubbles or the composer, so full UI parity still needs this thin overlay.
 
 ---
 

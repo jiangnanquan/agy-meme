@@ -2,9 +2,9 @@
   "manifest": {
     "id": "gemini-neko",
     "name": "Gemini猫娘",
-    "description": "纯正紫蓝星空猫耳异色瞳 Gemini 猫娘全球通用无字透明模切表情包 v2.2（48 张 100% 统一 Q 版画风、零语言壁垒、内置 AI 语境语义对齐）",
+    "description": "纯正紫蓝星空猫耳异色瞳 Gemini 猫娘全球通用无字透明模切表情包 v2.2（49 张 100% 统一 Q 版画风、零语言壁垒、内置 AI 语境语义对齐）",
     "version": "2.2.0",
-    "count": 48,
+    "count": 49,
     "source": "https://github.com/jiangnanquan/agy-meme"
   },
   "memes": [
@@ -305,6 +305,19 @@
       "text_overlay": "",
       "mtime": 1795235965.3737893,
       "captioned_at": 1795235909.033845,
+      "source_name": "agy-meme v2.2 Universal Original Chibi (ZipZipPipe Design Homage)"
+    },
+    {
+      "path": "memes/angry/fluffy-drool-hiss.webp",
+      "tag": "angry",
+      "file_name": "fluffy-drool-hiss.webp",
+      "file_hash": "845f17891b3b07b8",
+      "caption": "猫娘哈基米炸毛流口水",
+      "keywords": "哈气 哈基米 炸毛 蓬松 流口水 呆萌 虚张声势 摸摸 顺毛 气鼓鼓 生气 hiss hakimi fluffy drool angry derpy cat puff",
+      "scene": "四肢撑地弓背全身炸毛成大蒲公英、翻白眼张嘴哈气还挂着一小滴呆萌口水；适用：虚张声势地生气、又呆又气求顺毛、轻松吐槽炸毛",
+      "text_overlay": "哈！",
+      "mtime": 1798265463.80445,
+      "captioned_at": 1798265512.688149,
       "source_name": "agy-meme v2.2 Universal Original Chibi (ZipZipPipe Design Homage)"
     },
     {
